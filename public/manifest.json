@@ -1,0 +1,16 @@
+{
+  "name": "Mijn Boodschappen PWA",
+  "short_name": "Boodschappen",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#3367D6",
+  "description": "Een PWA voor mijn boodschappenlijst.",
+  "icons": [
+    {
+      "src": "images/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

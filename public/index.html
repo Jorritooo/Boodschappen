@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Mijn Boodschappen PWA</title>
+    <!-- PWA Meta Tags -->
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#3367D6">
+    <style>
+        body { font-family: sans-serif; text-align: center; margin-top: 20px; }
+        .auth-container, .counter-container { margin-bottom: 30px; padding: 20px; border: 1px solid #eee; border-radius: 8px; max-width: 400px; margin-left: auto; margin-right: auto; }
+        .auth-container input { display: block; width: calc(100% - 22px); padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 4px; }
+        .auth-container button { padding: 10px 15px; margin: 5px; border: none; border-radius: 4px; cursor: pointer; background-color: #4CAF50; color: white; }
+        .auth-container button.secondary { background-color: #f44336; }
+        .auth-container button.google { background-color: #DB4437; color: white; } /* Google button style */
+
+        .counter-container { display: flex; justify-content: center; align-items: center; }
+        #minus-btn, #plus-btn { font-size: 2em; padding: 10px 20px; margin: 0 10px; cursor: pointer; }
+        #counter-display { font-size: 3em; font-weight: bold; }
+        #status-message { margin-top: 10px; color: grey; }
+    </style>
+</head>
+<body>
+    <h1>Mijn Boodschappen PWA</h1>
+
+    <!-- Authenticatie sectie -->
+    <div class="auth-container" id="auth-section">
+        <h2>Aanmelden / Registreren</h2>
+        <input type="email" id="email-input" placeholder="E-mailadres">
+        <input type="password" id="password-input" placeholder="Wachtwoord">
+        <button id="signup-btn">Registreren</button>
+        <button id="signin-btn">Aanmelden</button>
+        <button id="google-signin-btn" class="google">Aanmelden met Google</button> <!-- Nieuwe Google knop -->
+        <button id="signout-btn" class="secondary" style="display:none;">Afmelden</button>
+        <p id="auth-status-message" style="color: red;"></p>
+    </div>
+
+    <!-- Teller sectie -->
+    <div class="counter-container">
+        <button id="minus-btn" disabled>-</button>
+        <div id="counter-display">Laden...</div>
+        <button id="plus-btn" disabled>+</button>
+    </div>
+    <p id="status-message">Controleer authenticatiestatus...</p>
+
+    <!-- Firebase SDK laden via CDN -->
+    <script src="https://www.gstatic.com/firebasejs/10.10.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.10.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.10.0/firebase-firestore-compat.js"></script>
+
+    <script>
+        // Jouw Firebase configuratie
+        const firebaseConfig = {
+          apiKey: "AIzaSyAUt-XBss5VPyRwE3WdJ0yjBP2nF1kshSE", // Jouw API Key hier
+          authDomain: "boodschappen-eerste-test.firebaseapp.com",
+          projectId: "boodschappen-eerste-test",
+          storageBucket: "boodschappen-eerste-test.firebasestorage.app",
+          messagingSenderId: "218020914647",
+          appId: "1:218020914647:web:326f5c852d06dcad2f9792",
+          measurementId: "G-SDQ8HK5FB8"
+        };
+
+        // Initialiseer Firebase
+        const app = firebase.initializeApp(firebaseConfig);
+        console.log("Firebase app initialized:", app);
+
+        // Haal Firebase services op
+        const auth = firebase.auth();
+        const db = firebase.firestore();
+
+        // Elementen uit de DOM
+        const emailInput = document.getElementById('email-input');
+        const passwordInput = document.getElementById('password-input');
+        const signupBtn = document.getElementById('signup-btn');
+        const signinBtn = document.getElementById('signin-btn');
+        const googleSigninBtn = document.getElementById('google-signin-btn'); // Nieuwe Google knop
+        const signoutBtn = document.getElementById('signout-btn');
+        const authStatusMessage = document.getElementById('auth-status-message');
+
+        const counterDisplay = document.getElementById('counter-display');
+        const minusBtn = document.getElementById('minus-btn');
+        const plusBtn = document.getElementById('plus-btn');
+        const statusMessage = document.getElementById('status-message');
+
+        // Referentie naar het teller document in Firestore
+        const counterRef = db.collection("appData").doc("counter");
+
+        let currentCounterValue = 0; // Lokale opslag van de tellerwaarde
+
+        // Functie om UI aan te passen op basis van authenticatiestatus
+        const updateUIforAuth = (user) => {
+            if (user) {
+                authStatusMessage.textContent = `Aangemeld als: ${user.email || user.displayName || 'Anonieme gebruiker'}`;
+                emailInput.style.display = 'none';
+                passwordInput.style.display = 'none';
+                signupBtn.style.display = 'none';
+                signinBtn.style.display = 'none';
+                googleSigninBtn.style.display = 'none'; // Verberg Google knop als ingelogd
+                signoutBtn.style.display = 'block';
+
+                statusMessage.textContent = `Welkom, ${user.email || user.displayName || 'anonieme gebruiker'}!`;
+                minusBtn.disabled = false;
+                plusBtn.disabled = false;
+            } else {
+                authStatusMessage.textContent = '';
+                emailInput.style.display = 'block';
+                passwordInput.style.display = 'block';
+                signupBtn.style.display = 'inline-block';
+                signinBtn.style.display = 'inline-block';
+                googleSigninBtn.style.display = 'inline-block'; // Toon Google knop als uitgelogd
+                signoutBtn.style.display = 'none';
+
+                statusMessage.textContent = "Meld je aan om de teller te gebruiken.";
+                minusBtn.disabled = true;
+                plusBtn.disabled = true;
+                counterDisplay.textContent = "Meld je aan";
+            }
+        };
+
+
+        // Functie om de teller in Firestore bij te werken (inclusief initialisatie)
+        const updateCounter = async (change) => {
+            if (!auth.currentUser) {
+                statusMessage.textContent = "Je moet ingelogd zijn om de teller te gebruiken.";
+                return;
+            }
+
+            try {
+                await db.runTransaction(async (transaction) => {
+                    const sfDoc = await transaction.get(counterRef);
+                    let newCounterValue = 0;
+
+                    if (!sfDoc.exists) {
+                        console.log("Tellerdocument bestaat niet, maakt het aan.");
+                        newCounterValue = change;
+                    } else {
+                        currentCounterValue = sfDoc.data().value;
+                        newCounterValue = currentCounterValue + change;
+                    }
+
+                    if (newCounterValue < 0) {
+                        newCounterValue = 0;
+                    }
+
+                    transaction.set(counterRef, { value: newCounterValue });
+                });
+                console.log("Teller succesvol bijgewerkt!");
+            } catch (error) {
+                console.error("Transactie mislukt: ", error);
+            }
+        };
+
+        // Realtime luisteraar voor de teller - wordt alleen geactiveerd als er een gebruiker is
+        auth.onAuthStateChanged(user => {
+            updateUIforAuth(user); // Pas UI aan op basis van gebruiker
+
+            if (user) {
+                // Als er een gebruiker is, start met luisteren naar realtime updates van de teller
+                // en stop met luisteren als de gebruiker uitlogt
+                counterRef.onSnapshot((doc) => {
+                    if (doc.exists) {
+                        currentCounterValue = doc.data().value;
+                        counterDisplay.textContent = currentCounterValue;
+                        console.log("Realtime update: ", currentCounterValue);
+                    } else {
+                        counterDisplay.textContent = 0;
+                        console.log("Tellerdocument bestaat niet (nog).");
+                    }
+                }, (error) => {
+                    console.error("Fout bij ophalen teller:", error);
+                    counterDisplay.textContent = "Fout";
+                });
+            } else {
+                // Als er geen gebruiker is, zorg dat de teller gestopt is met luisteren
+                // (onSnapshot retourneert een unsubscribe functie, die we hier niet opslaan,
+                // maar in een complexere app zou je deze wel moeten opslaan om te kunnen stoppen)
+            }
+        });
+
+
+        // Event listeners voor authenticatie knoppen
+        signupBtn.addEventListener('click', async () => {
+            const email = emailInput.value;
+            const password = passwordInput.value;
+            try {
+                await auth.createUserWithEmailAndPassword(email, password);
+                authStatusMessage.textContent = 'Registratie succesvol!';
+            } catch (error) {
+                authStatusMessage.textContent = `Registratie mislukt: ${error.message}`;
+                console.error("Registratie fout: ", error);
+            }
+        });
+
+        signinBtn.addEventListener('click', async () => {
+            const email = emailInput.value;
+            const password = passwordInput.value;
+            try {
+                await auth.signInWithEmailAndPassword(email, password);
+                authStatusMessage.textContent = 'Aanmelding succesvol!';
+            } catch (error) {
+                authStatusMessage.textContent = `Aanmelding mislukt: ${error.message}`;
+                console.error("Aanmelding fout: ", error);
+            }
+        });
+
+        // Nieuwe event listener voor Google Sign-In
+        googleSigninBtn.addEventListener('click', async () => {
+            const provider = new firebase.auth.GoogleAuthProvider();
+            try {
+                await auth.signInWithPopup(provider); // Gebruik pop-up voor eenvoud
+                authStatusMessage.textContent = 'Aangemeld met Google!';
+            } catch (error) {
+                authStatusMessage.textContent = `Aanmelding met Google mislukt: ${error.message}`;
+                console.error("Google aanmelding fout: ", error);
+            }
+        });
+
+        signoutBtn.addEventListener('click', async () => {
+            try {
+                await auth.signOut();
+                authStatusMessage.textContent = 'Afmelden succesvol!';
+            } catch (error) {
+                authStatusMessage.textContent = `Afmelden mislukt: ${error.message}`;
+                console.error("Afmelden fout: ", error);
+            }
+        });
+
+
+        // Event listeners voor de teller knoppen
+        minusBtn.addEventListener('click', () => updateCounter(-1));
+        plusBtn.addEventListener('click', () => updateCounter(1));
+
+    </script>
+    <script>
+        // Registreer service worker voor PWA functionaliteit
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/firebase-messaging-sw.js') // Of je eigen service worker
+                    .then(registration => {
+                        console.log('ServiceWorker registered: ', registration);
+                    })
+                    .catch(registrationError => {
+                        console.log('ServiceWorker registration failed: ', registrationError);
+                    });
+            });
+        }
+    </script>
+</body>
+</html>
